@@ -1992,6 +1992,10 @@ class ClaudeCodeKernel
     _serverRequest('mcp_reconnect', {'serverName': name});
   }
 
+  /// How often a sign-in in flight asks where it stands.
+  @visibleForTesting
+  static Duration signInPoll = const Duration(seconds: 3);
+
   @override
   Future<Uri?> authenticateMcpServer(String name) async {
     final response = await _request('mcp_authenticate', {
@@ -2009,15 +2013,21 @@ class ClaudeCodeKernel
 
   Future<void> _awaitSignIn(String name) async {
     for (var i = 0; i < 60 && !_disposed && _running; i++) {
-      await Future<void>.delayed(const Duration(seconds: 3));
+      await Future<void>.delayed(signInPoll);
       if (!_running) return;
       try {
         _applyServers(await _control!.request('mcp_status'));
       } on Object {
-        return;
+        // The CLI is reconnecting too: ask again.
+        continue;
       }
       final server = _servers?.where((s) => s.name == name).firstOrNull;
-      if (server == null || server.status != McpServerStatus.needsAuth) return;
+      // Pending is the browser still open; only a settled server ends it.
+      if (server == null ||
+          (server.status != McpServerStatus.needsAuth &&
+              server.status != McpServerStatus.pending)) {
+        return;
+      }
     }
   }
 

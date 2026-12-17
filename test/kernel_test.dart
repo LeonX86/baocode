@@ -225,6 +225,40 @@ class _UsageCli extends FakeCli {
   }
 }
 
+/// A CLI whose answers to `mcp_status` are [replies], in turn (the last
+/// one again once they run out), for the states a sign-in goes through.
+class _McpSignInCli extends FakeCli {
+  _McpSignInCli(this.replies)
+    : super(
+        answers: {
+          'mcp_authenticate': {
+            'authUrl': 'https://example.com/authorize',
+            'requiresUserAction': true,
+          },
+        },
+      );
+
+  final List<Map<String, Object?>> replies;
+  var _asked = 0;
+
+  @override
+  void write(Map<String, Object?> message) {
+    final request = message['request'];
+    if (request is! Map || request['subtype'] != 'mcp_status') {
+      return super.write(message);
+    }
+    written.add(message);
+    push({
+      'type': 'control_response',
+      'response': {
+        'subtype': 'success',
+        'request_id': message['request_id'],
+        'response': replies[(_asked++).clamp(0, replies.length - 1)],
+      },
+    });
+  }
+}
+
 /// A CLI that answers `initialize` only once [initialized] is called.
 class _SlowStartCli extends FakeCli {
   Map<String, Object?>? _initialize;
@@ -7767,6 +7801,38 @@ void main() {
       final page = await kernel.authenticateMcpServer('linear');
       expect(page, Uri.parse('https://example.com/authorize'));
       expect(cli.requests('mcp_authenticate').single['serverName'], 'linear');
+      kernel.dispose();
+    });
+
+    test('signing in keeps asking while the CLI says pending', () async {
+      final cli = _McpSignInCli([
+        {
+          'mcpServers': [
+            {'name': 'linear', 'status': 'needs-auth', 'scope': 'user'},
+          ],
+        },
+        {
+          'mcpServers': [
+            {'name': 'linear', 'status': 'pending', 'scope': 'user'},
+          ],
+        },
+        {
+          'mcpServers': [
+            {'name': 'linear', 'status': 'connected', 'scope': 'user'},
+          ],
+        },
+      ]);
+      final (:kernel, transcript: _, events: _) = claude(cli);
+      final poll = ClaudeCodeKernel.signInPoll;
+      addTearDown(() => ClaudeCodeKernel.signInPoll = poll);
+      ClaudeCodeKernel.signInPoll = Duration.zero;
+
+      final page = await kernel.authenticateMcpServer('linear');
+      expect(page, Uri.parse('https://example.com/authorize'));
+      await pumpEventQueue();
+
+      expect(kernel.mcpServers!.single.status, McpServerStatus.connected);
+      expect(cli.requests('mcp_status'), hasLength(3));
       kernel.dispose();
     });
 

@@ -1328,10 +1328,9 @@ void main() {
 
   testWidgets('the MCP servers panel opens with /mcp', (tester) async {
     final session = await pumpSession(tester, MockKernels.claudeCode);
-    session.refreshMcpServers();
-    await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-    await tester.pump();
+    // A new chat has not heard of its servers yet: /mcp must open the
+    // panel anyway, and the panel asks for them.
+    expect(session.mcpServers, isEmpty);
 
     await tester.tap(find.byType(MarkdownEditor).last);
     final editor = tester.widget<MarkdownEditor>(
@@ -1342,6 +1341,9 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     expect(find.byType(McpServersPanel), findsOneWidget);
+
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
     expect(find.text('1 of 3 connected'), findsOneWidget);
 
     await tester.tap(

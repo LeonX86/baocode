@@ -1104,9 +1104,11 @@ class _ChatScreenState extends State<ChatScreen>
 
   /// Takes `/mcp` for the kernel's servers: true when it was, showing
   /// their panel (and the way to sign in) rather than asking the agent,
-  /// which has no such command in this run.
+  /// which has no such command in this run. A kernel that manages them is
+  /// enough: the list may still be empty until it first reports, and the
+  /// panel asks for it.
   bool _interceptMcp(ComposerMessage message) {
-    if (_session.mcpServers?.isNotEmpty != true) return false;
+    if (_session.mcpServers == null) return false;
     final text = message.text.trimLeft();
     if (!text.startsWith(RegExp('^/$_mcpCommand(\\s|\$)'))) return false;
     _openMcpPanel();
